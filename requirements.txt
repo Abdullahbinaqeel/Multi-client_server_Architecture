@@ -1,0 +1,3 @@
+# Extra packages for this project. Install them with: python -m pip install -r requirements.txt
+# Everything else (socket, threading, http.server...) comes with Python.
+matplotlib

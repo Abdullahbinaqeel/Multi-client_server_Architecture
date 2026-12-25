@@ -1,0 +1,11 @@
+mode,clients,latency_ms,messages_per_second
+threads,1,0.1,9593
+threads,10,3.67,2517
+threads,50,75.44,584
+threads,100,276.03,333
+threads,200,1059.22,169
+pool,1,0.19,5312
+pool,10,3.71,2342
+pool,50,81.43,590
+pool,100,314.19,307
+pool,200,1295.52,146

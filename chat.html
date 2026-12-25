@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat Room</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --berry: #b92c5d; --dark: #4b1c33; --soft: #74455b; --pink: #ffdfe8; --pale: #fff3f6; }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; height: 100vh; height: 100dvh; color: var(--dark);
+         font: 16px/1.4 ui-rounded, "Segoe UI", system-ui, sans-serif;
+         background: var(--pink) radial-gradient(white 3px, transparent 4px) 0 0 / 28px 28px; }
+
+  /* One column. It fills a phone, and is a card in the middle of a laptop screen. */
+  main { height: 100%; max-width: 720px; margin: 0 auto; background: var(--pale);
+         display: flex; flex-direction: column; overflow: hidden; }
+  @media (min-width: 760px) {
+    body { padding: 24px; }
+    main { border-radius: 28px; border: 4px solid white; }
+  }
+
+  header { background: white; padding: 12px 18px;
+           display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { font: 700 21px/1.3 ui-rounded, "Arial Rounded MT Bold", "Segoe UI", sans-serif;
+       margin: 0; color: var(--berry); }
+  #status { font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
+
+  input, button { font: inherit; padding: 11px 18px; border-radius: 24px; }
+  input { border: 2px solid #c98aa1; background: white; color: inherit; min-width: 0; width: 100%; }
+  button { border: 0; background: var(--berry); color: white; font-weight: 600; cursor: pointer; }
+  button:hover { background: #982049; }
+  :focus-visible { outline: 3px solid #f191b0; outline-offset: 1px; }
+  #leave { background: var(--pink); color: var(--dark); padding: 7px 16px; }
+  #leave:hover { background: #ffcbd9; }
+
+  /* The join screen, with the animal that belongs to the name */
+  #joinForm { margin: auto; width: min(320px, 88%); display: grid; gap: 12px; text-align: center; }
+  #joinForm label { font-weight: 600; }
+  #joinForm input { text-align: center; }
+  #joinForm p { margin: 0; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
+  #myFace { width: 112px; height: 112px; margin: auto; border-radius: 50%; background: white;
+            font-size: 64px; display: grid; place-items: center; }
+
+  #messages { flex: 1; overflow-y: auto; padding: 18px; display: flex;
+              flex-direction: column; gap: 12px; }
+  .message { max-width: 85%; align-self: flex-start; display: flex; align-items: flex-end;
+             gap: 8px; animation: pop .2s ease-out; }
+  .face { font-size: 28px; line-height: 1.2; }
+  .bubble { background: white; padding: 8px 15px; border-radius: 20px 20px 20px 5px;
+            min-width: 0; overflow-wrap: anywhere; }
+  .bubble b { display: block; font-size: 13px; color: var(--berry); }
+  .mine { align-self: flex-end; flex-direction: row-reverse; }
+  .mine .bubble { background: var(--berry); color: white; border-radius: 20px 20px 5px 20px; }
+  .mine b { color: white; }
+  .notice { align-self: center; font-size: 14px; color: var(--soft); }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .message { animation: none; } }
+
+  #emojis { display: flex; gap: 4px; padding: 8px 14px 0; background: white; }
+  #emojis button { background: none; padding: 4px 8px; font-size: 22px; line-height: 1.3; }
+  #emojis button:hover { background: var(--pink); }
+  #sendForm { display: flex; gap: 8px; padding: 8px 16px 14px; background: white; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Chat Room</h1><div id="status">Not connected</div></div>
+    <button id="leave" hidden>Leave</button>
+  </header>
+
+  <form id="joinForm">
+    <div id="myFace" aria-hidden="true">💬</div>
+    <label for="name">Your name</label>
+    <input id="name" maxlength="20" autocomplete="off" required>
+    <button>Join the chat</button>
+    <p id="invite"></p>
+  </form>
+
+  <div id="messages" aria-live="polite" hidden></div>
+  <div id="emojis" hidden></div>
+  <form id="sendForm" hidden>
+    <input id="text" placeholder="Type a message" aria-label="Message" autocomplete="off" required>
+    <button>Send</button>
+  </form>
+</main>
+
+<script>
+const get = id => document.getElementById(id);
+let myName = "", myId = "", incoming = null;
+
+// Other people can open the same link, unless it only works on this computer
+if (!["localhost", "127.0.0.1"].includes(location.hostname))
+  get("invite").textContent = "Others on the same Wi-Fi can open " + location.origin;
+
+// ---------- Every name gets an animal, just for fun ----------
+const animals = ["🐱", "🐰", "🐻", "🐼", "🦊", "🐨", "🐸", "🐧", "🐥", "🐯", "🐶", "🐹"];
+function animalFor(name) {
+  let sum = 0;                                 // same name = same sum = same animal,
+  for (const letter of name) sum += letter.codePointAt(0);   // on every screen
+  return animals[sum % animals.length];
+}
+const cleanName = () => get("name").value.replaceAll(":", "").trim();
+get("name").oninput = () =>
+  get("myFace").textContent = cleanName() ? animalFor(cleanName()) : "💬";
+
+// ---------- Show one message ----------
+function show(line) {
+  const box = document.createElement("div");
+  const split = line.indexOf(": ");            // a message looks like "Ali: Hi"
+  if (split < 0) {
+    box.className = "notice";                  // no name, so it is from the server
+    box.textContent = line;
+  } else {
+    const name = document.createElement("b");
+    name.textContent = line.slice(0, split);   // textContent = never run as code
+    const face = document.createElement("span");
+    face.className = "face";
+    face.ariaHidden = "true";                  // screen readers skip the animal
+    face.textContent = animalFor(name.textContent);
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.append(name, line.slice(split + 2));
+    box.className = name.textContent === myName ? "message mine" : "message";
+    box.append(face, bubble);
+  }
+  get("messages").append(box);
+  box.scrollIntoView();
+}
+
+// Switch between the join screen and the chat screen
+function showChat(on) {
+  get("joinForm").hidden = on;
+  for (const id of ["messages", "emojis", "sendForm", "leave"]) get(id).hidden = !on;
+}
+
+// ---------- Join: open one long connection, new messages arrive through it ----------
+get("joinForm").onsubmit = event => {
+  event.preventDefault();
+  myName = cleanName();
+  if (!myName) return;
+  myId = Math.random().toString(36).slice(2);  // tells this browser from the others
+  get("messages").replaceChildren();
+  get("status").textContent = "Connecting...";
+
+  if (incoming) incoming.close();
+  incoming = new EventSource("/listen/" + myId);
+  incoming.onopen = () => {
+    get("status").textContent = "Connected as " + myName + " " + animalFor(myName);
+    showChat(true);                            // sending works only from now on
+    get("text").focus();
+  };
+  incoming.onmessage = event => show(event.data);
+  incoming.onerror = () => {
+    if (incoming.readyState === EventSource.CLOSED) {
+      get("status").textContent = "The chat server is not running";
+      showChat(false);
+    } else {
+      get("status").textContent = "Reconnecting...";
+    }
+  };
+};
+
+// ---------- Emoji buttons: a click adds the emoji to your message ----------
+for (const emoji of ["😊", "😂", "❤️", "👍", "🎉"]) {
+  const button = document.createElement("button");
+  button.textContent = emoji;
+  button.ariaLabel = "Add " + emoji;
+  button.onclick = () => { get("text").value += emoji; get("text").focus(); };
+  get("emojis").append(button);
+}
+
+// ---------- Send ----------
+get("sendForm").onsubmit = async event => {
+  event.preventDefault();
+  const text = get("text").value.trim();
+  if (!text) return;
+  try {
+    const reply = await fetch("/send/" + myId, { method: "POST", body: myName + ": " + text });
+    if (!reply.ok) throw new Error();
+    get("text").value = "";
+  } catch {
+    get("status").textContent = "Message not sent. Try again.";
+  }
+};
+
+// ---------- Leave: with the button, or by closing the page ----------
+const sayGoodbye = () => { if (myId) navigator.sendBeacon("/leave/" + myId); };
+window.addEventListener("pagehide", sayGoodbye);
+get("leave").onclick = () => {
+  incoming.close();
+  sayGoodbye();
+  get("status").textContent = "Not connected";
+  showChat(false);
+};
+</script>
+</body>
+</html>
